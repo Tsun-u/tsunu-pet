@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
+import { Menu, MenuItem, PredefinedMenuItem } from '@tauri-apps/api/menu'
 import Sprite from './Sprite.vue'
 import SessionPanel from './SessionPanel.vue'
 import LaunchForm from './LaunchForm.vue'
@@ -19,13 +20,31 @@ const bubble = computed(() =>
   focus.value ? `${focus.value.name}：${LABELS[focus.value.state]}` : '沒有 session 在跑',
 )
 
+const panelLabel = () => (expanded.value ? '收起面板' : '打開面板')
+let contextMenu: Menu | undefined
+let toggleItem: MenuItem | undefined
+
 onMounted(async () => {
   sessions.value = await invoke<SessionView[]>('current_sessions')
   await listen<SessionView[]>('sessions-changed', (event) => (sessions.value = event.payload))
+  toggleItem = await MenuItem.new({ id: 'toggle', text: panelLabel(), action: toggle })
+  contextMenu = await Menu.new({
+    items: [
+      toggleItem,
+      await PredefinedMenuItem.new({ item: 'Separator' }),
+      { id: 'quit', text: '結束 Tsunu Pet', action: () => invoke('quit') },
+    ],
+  })
 })
 
-// 按下後移動超過門檻才算拖曳；沒移動就當點擊，切換展開面板。
+async function onContextMenu() {
+  await toggleItem?.setText(panelLabel())
+  await contextMenu?.popup()
+}
+
+// 按下後移動超過門檻才算拖曳；沒移動就當點擊，切換展開面板。右鍵留給選單。
 function onPointerDown(down: PointerEvent) {
+  if (down.button !== 0) return
   const onMove = (move: PointerEvent) => {
     if (Math.hypot(move.clientX - down.clientX, move.clientY - down.clientY) > DRAG_THRESHOLD_PX) {
       cleanup()
@@ -59,7 +78,7 @@ async function toggle() {
 </script>
 
 <template>
-  <div class="root">
+  <div class="root" @contextmenu.prevent="onContextMenu">
     <template v-if="expanded">
       <SessionPanel :sessions="sessions" />
       <LaunchForm />
